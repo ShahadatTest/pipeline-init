@@ -1,7 +1,9 @@
 """Specify the two published pre-commit hook contracts without a YAML dependency."""
 
 import re
+from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -112,11 +114,52 @@ def test_readme_integration_commands_match() -> None:
     assert commands[0] == commands[1]
 
 
+class _HtmlLinks(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.targets: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attribute = {"a": "href", "img": "src"}.get(tag)
+        target = dict(attrs).get(attribute) if attribute else None
+        if target:
+            self.targets.append(target)
+
+
+def _readme_targets(text: str) -> list[str]:
+    inline = re.findall(r"\[[^\]]+\]\([ \t]*(<[^>\n]+>|[^)\s]+)", text)
+    references = re.findall(r"(?m)^ {0,3}\[(?!\^)[^\]\n]+\]:[ \t]*(<[^>\n]+>|[^\s]+)", text)
+    html = _HtmlLinks()
+    html.feed(text)
+    return [
+        target.removeprefix("<").removesuffix(">") for target in inline + references + html.targets
+    ]
+
+
+def _relative_readme_links(text: str) -> list[str]:
+    return [
+        target
+        for target in _readme_targets(text)
+        if not target.startswith("#") and urlsplit(target).scheme not in {"http", "https", "mailto"}
+    ]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[guide](docs/guide.md)",
+        '[guide][ref]\n\n[ref]: <docs/guide.md> "Full guide"',
+        "<a href='docs/guide.md'>guide</a>",
+        '<img alt="guide" src="docs/guide.md" />',
+    ],
+)
+def test_readme_guard_detects_relative_targets(text: str) -> None:
+    assert _relative_readme_links(text) == ["docs/guide.md"]
+
+
 def test_readme_links_resolve_on_pypi() -> None:
     text = (ROOT / "README.md").read_text(encoding="utf-8")
-    targets = re.findall(r"\[[^\]]+\]\(([^)]+)\)", text)
-    assert targets
-    for target in targets:
-        assert target.startswith(("http", "#", "mailto:")), (
-            f"PyPI does not resolve repo-relative README links: {target}"
-        )
+    assert _readme_targets(text)
+    assert not (relative := _relative_readme_links(text)), (
+        f"PyPI does not resolve repo-relative README links: {relative}"
+    )
