@@ -13,6 +13,15 @@ SOURCE = "assets/props/tree_model_v003.blend"
 TARGET = "assets/props/tree_model_v004.blend"
 
 
+def test_bump_help_shows_one_path(capsys: pytest.CaptureFixture[str]) -> None:
+    """Advertise the same single positional path that bump accepts."""
+    with pytest.raises(SystemExit) as raised:
+        main(["bump", "--help"])
+    assert raised.value.code == 0
+    usage = capsys.readouterr().out.split("\n\n", 1)[0]
+    assert usage.count("PATH") == 1 and usage.rstrip().endswith(" PATH")
+
+
 @pytest.fixture
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Create a discovered game project containing one versioned file."""
