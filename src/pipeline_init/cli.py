@@ -91,7 +91,11 @@ def build_parser() -> _Parser:
     )
     init.add_argument("--dcc", action="append", help="enable a DCC")
     init.add_argument("--dry-run", action="store_true", help="show planned paths without writing")
-    bump_parser = commands.add_parser("bump", help="copy a file to its next version")
+    bump_parser = commands.add_parser(
+        "bump",
+        help="copy a file to its next version",
+        usage="%(prog)s [-h] [--apply] [--ruleset RULESET] PATH",
+    )
     bump_parser.add_argument(
         "path", nargs="+", metavar="PATH", help="one file path relative to cwd or absolute"
     )
@@ -111,12 +115,12 @@ def build_parser() -> _Parser:
     baseline.add_argument(
         "--write-baseline", action="store_true", help="record current violations (requires --all)"
     )
-    doctor_parser = commands.add_parser(
-        "doctor", help="diagnose project configuration without writing"
-    )
+    doctor_help = "diagnose project configuration without writing"
+    doctor_parser = commands.add_parser("doctor", help=doctor_help, description=doctor_help)
     doctor_parser.add_argument("path", nargs="?", default=".", type=Path)
     doctor_parser.add_argument("--ruleset")
-    schema = commands.add_parser("schema", help="export a bundled JSON Schema")
+    schema_help = "export a bundled JSON Schema"
+    schema = commands.add_parser("schema", help=schema_help, description=schema_help)
     schema.add_argument("name", choices=("project", "ruleset"))
     schema.add_argument("--output", type=Path)
     return parser

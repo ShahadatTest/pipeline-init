@@ -156,7 +156,7 @@ stopping before the first oversized segment or total-length overflow, so exclude
 These limits bound each single glob match, not total work. Measurements on one machine
 (macOS, arm64, Python 3.11): about 1.9 ms for `"?*" + "a"*100 + "?b"` against
 `"a"*254 + "b"`; about 225 ms for 2047 segments against `"**/" + "?/"*510 + "?"` (1024 characters).
-Total work remains unbounded by these limits:
+Additional ruleset bounds and remaining traversal costs are:
 
 - `check --all` carries immutable per-pattern states from parent to child in
   [scan.py](../src/pipeline_init/scan.py), consuming each directory name once. Exclusion work
@@ -169,8 +169,12 @@ Total work remains unbounded by these limits:
   `"**/" + "?/"*510 + "q"`. The walk itself is still about depth squared for a chain,
   because each directory's link check resolves every ancestor: with no patterns at all a real
   chain took about 0.03 s at depth 100, 0.13 s at 200 and 0.8 s at 400 on one machine.
-- Cost grows with pattern count and ruleset size: about 2.2 s for 2000 distinct adversarial
-  patterns against one 255-byte name on one machine; no aggregate work or ruleset-size limit exists.
+- Rulesets are limited to 65,536 UTF-8 bytes (64 KiB), checked before parsing, counting the
+  file bytes as stored (a CRLF file counts each CRLF as two bytes); file reads stop after
+  65,537 bytes. Counts are limited to 64 tokens, 64 templates, 256 exclude patterns,
+  512 layout folders and, separately, 512 placement entries, with 256 values per enum token.
+  Counts are checked before per-item validation; enum limits also apply to Python-built tokens.
+  These limits bound aggregate ruleset work, but do not guarantee bounded token regex time.
 - Token `pattern` entries use Python `re`. TOML rulesets and Python-built tokens reject
   these shapes at load time:
 
@@ -221,7 +225,21 @@ Total work remains unbounded by these limits:
   A review fuzzing run against an earlier version of this check (before the consecutive-optional
   rule and the length cap) reported 15,151 generated patterns, 12,631 accepted and 25 accepted
   patterns slower than one second (about 0.2% of accepted patterns). This is a reported sample, not
-  a bound, and not reproduced by the regression tests. A linear-time matcher is planned after v1.0.
+  a bound, and not reproduced by the regression tests. A linear-time matcher was evaluated and is not part of 1.x (see below).
+
+  Token matcher evaluation (issue #79). `pattern` values are Python `re` patterns, and `Token.matches`
+  uses `re.fullmatch`. A matcher with running time linear in the input would have to return the
+  same result as `re` for every pattern that loads today, including character classes, flags,
+  lazy and possessive repeats, atomic groups, lookarounds and conditional groups; that is a
+  regular expression engine, not a small matcher. A matcher for only a subset would change which
+  rulesets load, so rulesets that are valid today would stop loading, against the intent of 1.x
+  stability, and a third-party engine would end the standard-library-only runtime. Glob exclusions already use a hand-written
+  iterative matcher. For token patterns, the 255-byte name limit, the 512-character pattern limit,
+  the cap of four non-possessive unbounded repeats, the structural checks above, and the ruleset
+  size and count limits bound input size and rule shape, not elapsed time; the CI time limit in [SECURITY.md](../SECURITY.md) remains the
+  recommended guard for untrusted rulesets. A possible later direction is an opt-in restricted
+  token syntax (literals, character classes and bounded repeats) with its own linear matcher,
+  added next to `pattern` with a ruleset data version change; it is not scheduled.
 
   Known false positives and accepted rewrites are:
 
@@ -456,7 +474,9 @@ project root, also after moving the project and updating `HOUDINI_PACKAGE_DIR`).
 On 2026-12-22, Blender 4.5.3 LTS background mode with the published 1.0.0 wheel from PyPI
 confirmed the generated files, relative folder paths, no startup script, and unchanged `use_relative_paths`;
 no real add-on or tool consuming the JSON was verified or is shipped. The JSON alone does not configure Blender.
-Unreal output, Houdini 20.5, and a Houdini GUI session remain pending; see [recorded results](dcc-check.md).
+Unreal Engine 5.5.4 smoke and adapter output were checked headlessly on 2026-12-26 with a release-branch 1.0.1 wheel on one macOS machine; 5.4, a GUI session, and downstream JSON consumption remain unverified.
+Houdini 20.5 and a Houdini GUI session remain pending.
+See [recorded results](dcc-check.md).
 The smoke report's `adapters` check plans all three via the public registry and parses JSON
 in memory and compares each planned file with the file written by its `init_project` call
 in the temporary project. That call writes the files; the temporary project is removed afterwards.
